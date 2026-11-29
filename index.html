@@ -407,6 +407,7 @@ function selectDay(value){
  selectedDay=value;
  ['dashboardDay','mealDate','activityDate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value=value});
  render();
+ if(storageReady&&dropboxConfig().appKey)syncDropboxDay({day:value});
 }
 
 function uid(){return (window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():'id-'+Date.now()+'-'+Math.random().toString(16).slice(2)}
@@ -689,14 +690,14 @@ async function importCurrentDay(e){
   alert('Tagesimport nicht durchgeführt: '+err.message+'\nDeine bisherigen Daten wurden nicht verändert.');
  }finally{e.target.value=''}
 }
-async function applyDailyPayload(x,{source='manual',confirmImport=false,downloadLocalBackup=false}={}){
+async function applyDailyPayload(x,{source='manual',confirmImport=false,downloadLocalBackup=false,expectedDay=null}={}){
  if(!storageReady)throw Error('Der lokale Speicher ist noch nicht bereit.');
  if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Die JSON-Datei enthält kein gültiges Datenobjekt.');
  if(x.schema_version!==undefined&&Number(x.schema_version)>1)throw Error('Diese Datei stammt aus einer neueren App-Version.');
  if(!validISODate(x.day))throw Error('Das Feld „day“ fehlt oder enthält kein gültiges Datum im Format YYYY-MM-DD.');
  const importDay=x.day;
  if(importDay>today())throw Error('Zukünftige Tage können nicht importiert werden.');
- if(source==='dropbox'&&importDay!==today())throw Error('Die Dropbox-Datei gehört nicht zum heutigen Datum.');
+ if(source==='dropbox'&&importDay!==expectedDay)throw Error('Die Dropbox-Datei gehört nicht zum ausgewählten Datum.');
  const arrays=[['meals','Mahlzeiten'],['activities','Aktivitäten'],['weights','Gewichtsmessungen']];
  for(const [key,label] of arrays)if(x[key]!==undefined&&!Array.isArray(x[key]))throw Error(label+' müssen als Liste vorliegen.');
  const incoming={meals:x.meals||[],activities:x.activities||[],weights:x.weights||[]},incomingIds=new Set();
@@ -808,20 +809,23 @@ async function downloadDropboxFile(path){
  const token=await getDropboxAccessToken(),r=await fetch('https://content.dropboxapi.com/2/files/download',{method:'POST',headers:{'Authorization':'Bearer '+token,'Dropbox-API-Arg':JSON.stringify({path})}});
  if(!r.ok){const t=await r.text();throw Error(t||'Datei konnte nicht heruntergeladen werden ('+r.status+')')}return await r.text();
 }
-async function syncDropboxToday({manual=false}={}){
+async function syncDropboxDay({day=selectedDay||today(),manual=false}={}){
  if(dropboxSyncRunning)return;dropboxSyncRunning=true;
  try{
+  const targetDay=day;
+  if(!validISODate(targetDay)||targetDay>today())throw Error('Das ausgewählte Importdatum ist ungültig.');
   const cfg=dropboxConfig();if(!cfg.appKey){if(manual)alert('Bitte zuerst Dropbox App Key eintragen und verbinden.');return}
   if(!await loadDropboxAuth()){setDropboxStatus('pending','Dropbox ist noch nicht verbunden.');if(manual)alert('Bitte zuerst Dropbox verbinden.');return}
-  setDropboxStatus('pending','Suche Tagesimport_'+today()+'.json …');
+  const filename='Tagesimport_'+targetDay+'.json';
+  setDropboxStatus('pending','Suche '+filename+' …');
   const folder=dropboxBase()+'/Tagesimporte',listing=await dbxRpc('files/list_folder',{path:folder,recursive:false,include_deleted:false});
-  const filename='Tagesimport_'+today()+'.json',entry=(listing.entries||[]).find(x=>x['.tag']==='file'&&x.name===filename);
-  if(!entry){setDropboxStatus('connected','Dropbox geprüft: Keine Tagesdatei für '+today()+' gefunden.');if(manual)alert('Keine Datei '+filename+' im Ordner '+folder+' gefunden.');return}
+  const entry=(listing.entries||[]).find(x=>x['.tag']==='file'&&x.name===filename);
+  if(!entry){setDropboxStatus('connected','Dropbox geprüft: Keine Tagesdatei für '+targetDay+' gefunden.');if(manual)alert('Keine Datei '+filename+' im Ordner '+folder+' gefunden.');return}
   const raw=await downloadDropboxFile(entry.path_lower||entry.path),payload=JSON.parse(raw);
-  const result=await applyDailyPayload(payload,{source:'dropbox'});
+  const result=await applyDailyPayload(payload,{source:'dropbox',expectedDay:targetDay});
   if(result.cancelled)return;
-  if(result.imported){setDropboxStatus('connected',result.added+' neue Einträge ergänzt, '+result.updated+' vorhandene Einträge aktualisiert, '+result.unchanged+' unverändert. Automatische Sicherung wurde überschrieben.')}
-  else setDropboxStatus('connected','Tagesdatei gefunden; alle '+result.unchanged+' Einträge waren bereits aktuell. Keine Änderung nötig.');
+  if(result.imported){setDropboxStatus('connected',targetDay+': '+result.added+' neue Einträge ergänzt, '+result.updated+' aktualisiert, '+result.unchanged+' unverändert. Automatische Sicherung wurde überschrieben.')}
+  else setDropboxStatus('connected',targetDay+': Tagesdatei gefunden; alle '+result.unchanged+' Einträge waren bereits aktuell. Keine Änderung nötig.');
   if(manual)alert(result.imported?result.added+' neue Einträge ergänzt und '+result.updated+' vorhandene Einträge aktualisiert.':'Keine Änderungen – alle Einträge waren bereits aktuell.');
  }catch(e){setDropboxStatus('error','Dropbox-Prüfung fehlgeschlagen: '+e.message+' Deine lokalen Daten sind unverändert.');if(manual)alert('Dropbox-Import nicht durchgeführt: '+e.message)}
  finally{dropboxSyncRunning=false}
@@ -833,9 +837,9 @@ async function initializeDropboxUI(){
 }
 
 todayEl=document.getElementById('today');todayEl.textContent=new Date().toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'short'});weightDate.value=today();
-initStorage().then(async()=>{await initializeDropboxUI();if(dropboxConfig().appKey&&window.__dropboxAuthCache)syncDropboxToday({manual:false})});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&storageReady&&dropboxConfig().appKey)syncDropboxToday({manual:false})});
-window.addEventListener('focus',()=>{if(storageReady&&dropboxConfig().appKey)syncDropboxToday({manual:false})});
+initStorage().then(async()=>{await initializeDropboxUI();if(dropboxConfig().appKey&&window.__dropboxAuthCache)syncDropboxDay({day:selectedDay,manual:false})});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&storageReady&&dropboxConfig().appKey)syncDropboxDay({day:selectedDay,manual:false})});
+window.addEventListener('focus',()=>{if(storageReady&&dropboxConfig().appKey)syncDropboxDay({day:selectedDay,manual:false})});
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script>
 </body></html>
