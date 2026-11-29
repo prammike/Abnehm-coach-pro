@@ -357,7 +357,7 @@ button,.button{border:0;border-radius:12px;padding:12px 14px;background:var(--gr
   <label>Autorisierungscode</label><input id="dropboxAuthCode" type="text" autocomplete="one-time-code" placeholder="Code von Dropbox einfügen">
   <button onclick="finishDropboxConnect()">Verbindung bestätigen</button>
  </div>
- <div class="actions"><button class="secondary" onclick="syncDropboxToday({manual:true})">Jetzt nach Tagesdatei suchen</button><button class="secondary" onclick="disconnectDropbox()">Dropbox trennen</button></div>
+ <div class="actions"><button class="secondary" onclick="syncDropboxDay({day:selectedDay,manual:true})">Jetzt nach Tagesdatei suchen</button><button class="secondary" onclick="disconnectDropbox()">Dropbox trennen</button></div>
  <p class="hint" id="dropboxStatusText">Noch keine Dropbox-Verbindung eingerichtet.</p>
  <p class="hint">Datei: <code>Tagesimport_YYYY-MM-DD.json</code><br>Automatische Sicherung: <code>Automatische-Sicherung/Abnehm-Coach_AutoBackup.json</code></p>
 </div>
@@ -778,7 +778,7 @@ async function finishDropboxConnect(){
   if(!data.refresh_token)throw Error('Dropbox hat keinen Refresh-Token geliefert. Bitte erneut verbinden und Offline-Zugriff erlauben.');
   await writeAppMeta(DROPBOX_META_KEY,{refreshToken:data.refresh_token,accessToken:data.access_token,expiresAt:Date.now()+(data.expires_in||14400)*1000});
   window.__dropboxAuthCache=await readAppMeta(DROPBOX_META_KEY);sessionStorage.removeItem('dbx_pkce_verifier');sessionStorage.removeItem('dbx_oauth_state');document.getElementById('dropboxCodePanel').hidden=true;document.getElementById('dropboxAuthCode').value='';
-  await ensureDropboxFolders();setDropboxStatus('connected','Dropbox verbunden. Tagesimporte und automatische Sicherung sind bereit.');await syncDropboxToday({manual:true});
+  await ensureDropboxFolders();setDropboxStatus('connected','Dropbox verbunden. Tagesimporte und automatische Sicherung sind bereit.');await syncDropboxDay({day:selectedDay,manual:true});
  }catch(e){setDropboxStatus('error','Verbindung fehlgeschlagen: '+e.message);alert('Dropbox-Verbindung fehlgeschlagen: '+e.message)}
 }
 async function getDropboxAccessToken(){
