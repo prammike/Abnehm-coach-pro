@@ -425,7 +425,8 @@ function qualityFlags(item,keys){const missing=keys.filter(k=>isMissing(item[k])
 function average(rows,key){const vals=rows.map(x=>x[key]).filter(v=>!isMissing(v)).map(Number);return vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:null}
 function weightDelta(days){const ws=db.weights.filter(w=>!isMissing(w.kg)&&w.date).slice().sort((a,b)=>a.date.localeCompare(b.date));if(ws.length<2)return null;const latest=ws[ws.length-1],cutoff=new Date(latest.date+'T12:00:00');cutoff.setDate(cutoff.getDate()-days);const base=ws.filter(w=>new Date(w.date+'T12:00:00')<=cutoff).slice(-1)[0];return base?{delta:Number(latest.kg)-Number(base.kg),from:base.date,to:latest.date}:null}
 function renderDashboardTrends(rows){
- const current=rows.slice(-7),previous=rows.slice(-14,-7),cur=average(current,'balance'),prev=average(previous,'balance');
+ const pastRows=rows.filter(x=>x.date<today());
+ const current=pastRows.slice(-7),previous=pastRows.slice(-14,-7),cur=average(current,'balance'),prev=average(previous,'balance');
  dashWeekBalance.textContent=cur===null?'—':(cur>0?'+':'')+fmt(cur)+' kcal';
  dashWeekBalance.style.color=cur===null?'var(--muted)':cur<=0?'var(--green)':'var(--orange)';
  dashWeekCompare.textContent=previous.length&&cur!==null&&prev!==null?'Vorwoche: '+(prev>0?'+':'')+fmt(prev)+' kcal/Tag · Δ '+(cur-prev>0?'+':'')+fmt(cur-prev):'Vergleich, sobald zwei Gruppen mit vollständigen Kalorienwerten vorliegen';
